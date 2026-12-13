@@ -9,3 +9,8 @@ dev keeps the text; the stable release from main empties this file again.
 
 Nothing inside an HTML comment is published.
 -->
+
+### Dependency updates
+
+- `custom-card-helpers` 2.0.0 → 2.2.1
+- `home-assistant-js-websocket` 9.8.1 → 9.10.0
