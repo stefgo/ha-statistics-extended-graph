@@ -3,6 +3,7 @@ import type {
   CalculationConfig,
   CalculationTermConfig,
   SeriesConfig,
+  StatisticType,
 } from "../config/types";
 import type { Statistics, StatisticValue } from "../data/statistics";
 import { buildBucketSequence } from "../time/buckets";
@@ -22,54 +23,89 @@ export interface CalculationResult {
 interface TermSample {
   timestamp: number;
   value: number | null;
-  start: number;
-  end: number;
 }
+
+/**
+ * What a term contributes at a point it has no value for.
+ *
+ * - `zero`: an amount. Nothing was counted in that bucket; the recorder adds
+ *   what was missed to the next one it writes, so repeating the last amount
+ *   would count it twice.
+ * - `carry`: a reading. A meter or a raw state stays valid until the next one.
+ * - `gap`: a measurement of the bucket itself. There is none, and neither zero
+ *   nor an older one is a substitute.
+ */
+type MissingValue = "zero" | "carry" | "gap";
+
+const missingValueFor = (
+  statType: StatisticType,
+  period: AggregationTarget | undefined
+): MissingValue => {
+  if (period === "raw") {
+    return "carry";
+  }
+  switch (statType) {
+    case "change":
+      return "zero";
+    case "sum":
+    case "state":
+      return "carry";
+    default:
+      return "gap";
+  }
+};
 
 interface ResolvedTerm {
   term: CalculationTermConfig;
-  /** Samples keyed by their bucket end, for exact hits. */
+  /** Samples keyed by the start of their bucket. */
   byTimestamp?: Map<number, TermSample>;
   /** Chronological samples, used for the last-known-value fallback. */
   timeline?: TermSample[];
+  missing: MissingValue;
   cursor: number;
-  lastKnown?: TermSample;
+  lastKnown?: number;
   constant?: number;
 }
 
+/** The value of a statistic term, or `undefined` where it leaves a gap. */
 const resolveTermValue = (
   term: ResolvedTerm,
-  timestamp: number
-): TermSample | undefined => {
-  const direct = term.byTimestamp?.get(timestamp);
-  if (direct && direct.value !== null) {
+  timestamp: number,
+  onMissing: () => void
+): number | undefined => {
+  const direct = term.byTimestamp?.get(timestamp)?.value;
+  if (typeof direct === "number") {
     term.lastKnown = direct;
     return direct;
   }
 
   const timeline = term.timeline;
-  if (!timeline?.length) {
+  if (timeline && term.missing === "gap") {
     return undefined;
   }
 
-  // The timeline is walked once per series: timestamps are processed in
-  // ascending order, so the cursor never has to move backwards.
-  while (term.cursor < timeline.length && timeline[term.cursor].timestamp <= timestamp) {
-    const candidate = timeline[term.cursor];
-    if (candidate.value !== null) {
-      term.lastKnown = candidate;
+  if (timeline && term.missing === "carry") {
+    // The timeline is walked once per series: timestamps are processed in
+    // ascending order, so the cursor never has to move backwards.
+    while (term.cursor < timeline.length && timeline[term.cursor].timestamp <= timestamp) {
+      term.lastKnown = timeline[term.cursor].value ?? term.lastKnown;
+      term.cursor += 1;
     }
-    term.cursor += 1;
+    if (term.lastKnown !== undefined) {
+      return term.lastKnown;
+    }
   }
 
-  return term.lastKnown;
+  onMissing();
+  return 0;
 };
 
 const buildResolvedTerms = (
   calculation: CalculationConfig,
   series: SeriesConfig,
   statistics: Statistics,
-  timestamps: Set<number>,
+  bucketEnds: Map<number, number>,
+  period: AggregationTarget | undefined,
   logger: OnceLogger,
   seriesLabel: string
 ): ResolvedTerm[] =>
@@ -79,6 +115,7 @@ const buildResolvedTerms = (
     if (!statisticId) {
       return {
         term,
+        missing: "zero",
         cursor: 0,
         constant: transformValue(term.constant ?? 0, term),
       };
@@ -97,7 +134,8 @@ const buildResolvedTerms = (
       );
     } else {
       raw.forEach((entry) => {
-        const timestamp = entry.end ?? entry.start;
+        // The start identifies a bucket; the end of a running one still moves.
+        const timestamp = entry.start ?? entry.end;
         if (timestamp === undefined) {
           return;
         }
@@ -106,15 +144,13 @@ const buildResolvedTerms = (
           typeof rawValue === "number" && Number.isFinite(rawValue)
             ? transformValue(rawValue, term)
             : null;
-        const sample: TermSample = {
-          timestamp,
-          value: numeric,
-          start: entry.start,
-          end: entry.end,
-        };
+        const sample: TermSample = { timestamp, value: numeric };
         byTimestamp.set(timestamp, sample);
         timeline.push(sample);
-        timestamps.add(timestamp);
+        bucketEnds.set(
+          timestamp,
+          Math.max(bucketEnds.get(timestamp) ?? timestamp, entry.end ?? timestamp)
+        );
       });
       timeline.sort((a, b) => a.timestamp - b.timestamp);
     }
@@ -123,6 +159,7 @@ const buildResolvedTerms = (
       term,
       byTimestamp,
       timeline: timeline.length ? timeline : undefined,
+      missing: missingValueFor(statKey, period),
       cursor: 0,
     };
   });
@@ -172,9 +209,9 @@ const constantTimestamps = (
  * Evaluates a calculation series into statistics-shaped samples.
  *
  * Terms are applied sequentially starting from `initial_value`. Every statistic
- * bucket contributed by any term becomes one output point; terms that have no
- * sample at that exact timestamp reuse their last known value (and count as
- * zero until they have one).
+ * bucket contributed by any term becomes one output point, which always carries
+ * the time of that bucket. {@link missingValueFor} decides what a term without a
+ * value there contributes; one without any data at all counts as zero.
  */
 export const evaluateCalculation = (
   series: SeriesConfig,
@@ -189,17 +226,18 @@ export const evaluateCalculation = (
   }
 
   const seriesLabel = series.name ?? series.statistic_id ?? `series_${seriesIndex}`;
-  const timestampSet = new Set<number>();
+  const bucketEnds = new Map<number, number>();
   const terms = buildResolvedTerms(
     calculation,
     series,
     statistics,
-    timestampSet,
+    bucketEnds,
+    context.period,
     logger,
     seriesLabel
   );
 
-  const timestamps = Array.from(timestampSet).sort((a, b) => a - b);
+  const timestamps = Array.from(bucketEnds.keys()).sort((a, b) => a - b);
   const constantOnly =
     !timestamps.length && terms.every((item) => item.constant !== undefined);
 
@@ -212,8 +250,6 @@ export const evaluateCalculation = (
 
   const evaluateTimestamp = (timestamp: number) => {
     let total = initialValue;
-    let start: number | undefined;
-    let end: number | undefined;
     let valid = true;
 
     for (const item of terms) {
@@ -225,19 +261,18 @@ export const evaluateCalculation = (
       if (item.constant !== undefined) {
         termValue = item.constant;
       } else {
-        const resolved = resolveTermValue(item, timestamp);
-        if (resolved && resolved.value !== null) {
-          start = start ?? resolved.start ?? timestamp;
-          end = end ?? resolved.end ?? timestamp;
-          termValue = resolved.value;
-        } else {
-          termValue = 0;
+        const resolved = resolveTermValue(item, timestamp, () =>
           logger.warnOnce(
             `calc-value-${seriesLabel}-${item.term.statistic_id}`,
             `Missing value for "${item.term.statistic_id}" in calculation series "${seriesLabel}". Using 0.`,
             "debug"
-          );
+          )
+        );
+        if (resolved === undefined) {
+          valid = false;
+          break;
         }
+        termValue = resolved;
       }
 
       switch (item.term.operation ?? "add") {
@@ -267,8 +302,8 @@ export const evaluateCalculation = (
 
     const numericTotal = valid && Number.isFinite(total) ? total : null;
     values.push({
-      start: start ?? timestamp,
-      end: end ?? timestamp,
+      start: timestamp,
+      end: bucketEnds.get(timestamp) ?? timestamp,
       change: numericTotal,
       sum: numericTotal,
       mean: numericTotal,

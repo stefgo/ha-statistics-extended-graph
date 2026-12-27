@@ -279,6 +279,9 @@ Each term accepts:
 
 Notes:
 
+- **Missing values:** where a statistic has no value for a point, `change` counts
+  as 0, `sum` and `state` keep their last reading, and `mean`, `min` and `max`
+  leave a gap. A statistic without any data in the range counts as 0.
 - **Raw history:** terms reuse their most recent known value when no sample
   exists at the evaluated timestamp, so mixed reporting intervals stay stable.
 - **Constant-only calculations:** if every term is a constant, points are
