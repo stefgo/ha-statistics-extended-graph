@@ -1,5 +1,4 @@
 import type { HomeAssistant } from "custom-card-helpers";
-import { differenceInDays, subHours } from "date-fns";
 import type { AggregationTarget, AxisConfig, SeriesConfig } from "../config/types";
 import type { SeriesOption, XAxisOption, YAxisOption } from "../types/echarts";
 import { formatDatePart, formatNumber } from "../core/format";
@@ -50,9 +49,20 @@ const formatMonthLabel = (value: number, hass?: HomeAssistant): string => {
   return isJanuary ? `{bold|${label}}` : label;
 };
 
+/** Intervals drawn and labelled at the start of their bucket. */
+const COARSE_PERIODS: readonly (AggregationTarget | undefined)[] = [
+  "day",
+  "week",
+  "month",
+  "year",
+];
+
 /**
- * Keeps the last bucket of a long range fully visible: months and years are
- * labelled at their start, so the axis has to reach the final bucket start.
+ * The axis ends where the last loaded bucket is drawn. Days and longer sit at
+ * the start of their bucket, so the axis stops there instead of leaving an
+ * empty day or month behind it. Everything finer, raw history included, needs
+ * the range up to its end. What counts is the loaded interval, never the length
+ * of the range: two months may be loaded as days, and a week as hours.
  */
 const computeAxisMax = (
   start: Date,
@@ -61,37 +71,15 @@ const computeAxisMax = (
   buckets: number[] | undefined,
   fallbackEnd: number | null
 ): number => {
+  const lastBucket = buckets?.[buckets.length - 1];
   if (
-    (aggregation === "month" || aggregation === "year") &&
-    buckets &&
-    buckets.length > 1
+    COARSE_PERIODS.includes(aggregation) &&
+    lastBucket !== undefined &&
+    lastBucket > start.getTime()
   ) {
-    const lastBucket = buckets[buckets.length - 1];
-    if (lastBucket > start.getTime()) {
-      return lastBucket;
-    }
+    return lastBucket;
   }
-
-  if (!end) {
-    return fallbackEnd ?? start.getTime();
-  }
-
-  // Trim the exclusive end of long ranges back to the last labelled tick.
-  const dayDifference = differenceInDays(end, start);
-  let max = new Date(end);
-  if (dayDifference > 2 && max.getHours() === 0) {
-    max = subHours(max, 1);
-  }
-  if (dayDifference > 2) {
-    max.setMinutes(0, 0, 0);
-  }
-  if (dayDifference > 35) {
-    max.setDate(1);
-  }
-  if (dayDifference > 2) {
-    max.setHours(0);
-  }
-  return max.getTime();
+  return end?.getTime() ?? fallbackEnd ?? start.getTime();
 };
 
 export interface XAxisParams {
