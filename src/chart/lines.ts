@@ -57,89 +57,25 @@ export const normalizeLineSeries = (
 };
 
 /**
- * Carries the last known value forward to `limit`. Used for step charts, whose
- * value stays valid until the next state change.
+ * Holds the last known value until `limit`, or until the point that ends it: a
+ * state that became unavailable, or a bucket without a sample. Those stay gaps.
  */
-export const extendStepSeriesToLimit = (data: Tuple[], limit: number): void => {
-  if (!Number.isFinite(limit) || !data.length) {
+export const holdLastValue = (data: Tuple[], limit: number): void => {
+  let index = data.length - 1;
+  while (index >= 0 && (data[index][0] > limit || data[index][1] === null)) {
+    index -= 1;
+  }
+  if (index < 0) {
     return;
   }
-
-  let lastIndex = -1;
-  for (let idx = data.length - 1; idx >= 0; idx--) {
-    const [timestamp, value] = data[idx];
-    if (timestamp <= limit && typeof value === "number") {
-      lastIndex = idx;
-      break;
-    }
+  const [since, value] = data[index];
+  const next = data[index + 1];
+  if (next && next[1] !== null) {
+    return; // the line goes on to a later sample by itself
   }
-  if (lastIndex === -1) {
-    return;
-  }
-
-  const [lastTimestamp, lastValue] = data[lastIndex];
-  if (limit <= lastTimestamp || typeof lastValue !== "number") {
-    return;
-  }
-
-  for (let idx = lastIndex + 1; idx < data.length; idx++) {
-    if (data[idx][0] > limit) {
-      break;
-    }
-    if (data[idx][1] === null) {
-      data[idx][1] = lastValue;
-    }
-  }
-
-  const insertion = data.findIndex(([timestamp]) => timestamp >= limit);
-  if (insertion === -1) {
-    data.push([limit, lastValue]);
-  } else if (data[insertion][0] === limit) {
-    data[insertion][1] = data[insertion][1] ?? lastValue;
-  } else {
-    data.splice(insertion, 0, [limit, lastValue]);
-  }
-};
-
-/**
- * Pulls a raw-history line up to "now" so a live chart does not end at the last
- * reported state somewhere in the past.
- */
-export const extendRawLineToNow = (data: Tuple[], now: number): void => {
-  let lastIndex = -1;
-  let lastValue: number | null = null;
-  for (let idx = data.length - 1; idx >= 0; idx--) {
-    const [timestamp, value] = data[idx];
-    if (timestamp > now) {
-      continue;
-    }
-    if (typeof value === "number") {
-      lastIndex = idx;
-      lastValue = value;
-      break;
-    }
-  }
-  if (lastIndex === -1 || lastValue === null) {
-    return;
-  }
-
-  for (let idx = lastIndex + 1; idx < data.length; idx++) {
-    if (data[idx][0] > now) {
-      break;
-    }
-    if (data[idx][1] === null) {
-      data[idx][1] = lastValue;
-    }
-  }
-
-  if (data.some((point) => Math.abs(point[0] - now) <= 1000)) {
-    return;
-  }
-  const insertion = data.findIndex((point) => point[0] > now);
-  if (insertion === -1) {
-    data.push([now, lastValue]);
-  } else {
-    data.splice(insertion, 0, [now, lastValue]);
+  const until = next ? Math.min(limit, next[0]) : limit;
+  if (until > since) {
+    data.splice(index + 1, 0, [until, value]);
   }
 };
 
@@ -148,7 +84,6 @@ export interface LineExtensionContext {
   displayEnd: number | null;
   compareDisplayEnd: number | null;
   extendMain: boolean;
-  extendCompare: boolean;
   chartTypeOf: (seriesId: string | undefined) => string | undefined;
   isCompare: (seriesId: string | undefined) => boolean;
 }
@@ -172,18 +107,17 @@ export const extendLineSeries = (
     const isCompare = context.isCompare(seriesId);
     const chartType = context.chartTypeOf(seriesId);
 
-    if (chartType === "step") {
-      const rangeEnd = isCompare ? context.compareDisplayEnd : context.displayEnd;
-      extendStepSeriesToLimit(tuples, Math.min(rangeEnd ?? now, now));
-      return;
-    }
+    const end = (isCompare ? context.compareDisplayEnd : context.displayEnd) ?? now;
 
-    const displayEnd = isCompare ? context.compareDisplayEnd : context.displayEnd;
-    const shouldExtend = isCompare ? context.extendCompare : context.extendMain;
-    if (!shouldExtend || displayEnd === null || displayEnd <= now) {
+    if (chartType === "step") {
+      // The compared period is over, so its values reach the end of the axis.
+      holdLastValue(tuples, isCompare ? end : Math.min(end, now));
+    } else if (!isCompare && context.extendMain && end > now) {
+      holdLastValue(tuples, now);
+    } else {
       return;
     }
-    extendRawLineToNow(tuples, now);
+    serie.data = tuples;
   });
 };
 

@@ -8,7 +8,7 @@ import { covers } from "../time/detail";
 import { OnceLogger } from "../core/logger";
 import { formatNumber } from "../core/format";
 import { resolveColorToken, resolveThemedColor } from "../core/color";
-import { buildBucketSequence } from "../time/buckets";
+import { alignToSamples, buildBucketSequence } from "../time/buckets";
 import { buildSeries } from "../series/builder";
 import { getStatisticId, isCompareId, toBaseId, toCompareId } from "../series/model";
 import { getSeriesTimeOffset, shiftedStatisticId } from "../series/time-offset";
@@ -331,9 +331,9 @@ export const assembleChart = ({
   }
 
   const displayEnd = view.end?.getTime() ?? view.main.range?.end ?? null;
-  const buckets = buildBucketSequence(
-    view.start.getTime(),
-    displayEnd,
+  const buckets = alignToSamples(
+    buildBucketSequence(view.start.getTime(), displayEnd, view.main.aggregation),
+    series.flatMap((serie) => serie.data?.map((point) => toTuple(point)?.[0]) ?? []),
     view.main.aggregation
   );
 
@@ -341,12 +341,21 @@ export const assembleChart = ({
     normalizeLineSeries(series, buckets);
   }
 
+  // The selection is derived from the data of this assembly, so a refresh keeps
+  // marker and dimming in place as long as the bucket still exists. It comes
+  // before the lines are extended: the point added at "now" is no sample.
+  const selection = resolveSelection(selectedX, {
+    series,
+    buckets,
+    aggregation: view.main.aggregation,
+    displayEnd,
+  });
+
   extendLineSeries(series, {
     displayEnd,
     // Compare data was already remapped onto the visible range.
     compareDisplayEnd: displayEnd,
     extendMain: view.main.aggregation === "raw",
-    extendCompare: view.compare.aggregation === "raw",
     chartTypeOf: (id) => configById.get(toBaseId(id ?? ""))?.chart_type ?? configById.get(id ?? "")?.chart_type,
     isCompare: (id) => !!id && isCompareId(id),
   });
@@ -362,15 +371,6 @@ export const assembleChart = ({
         maximumFractionDigits: precision,
       }),
     logger,
-  });
-
-  // The selection is derived from the data of this assembly, so a refresh keeps
-  // marker and dimming in place as long as the bucket still exists.
-  const selection = resolveSelection(selectedX, {
-    series,
-    buckets,
-    aggregation: view.main.aggregation,
-    displayEnd,
   });
 
   // The hidden marker axis is always appended, so the axis indices of the data

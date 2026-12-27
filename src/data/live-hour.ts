@@ -74,9 +74,9 @@ export const aggregateToHour = (
   }
 
   let changeTotal = 0;
-  let sumTotal = 0;
+  // A running total, not an amount: the hour ends at its last value.
+  let lastSum: number | null = null;
   let hasChange = false;
-  let hasSum = false;
   let meanWeighted = 0;
   let meanWeight = 0;
   let minValue: number | null = null;
@@ -92,8 +92,7 @@ export const aggregateToHour = (
       hasChange = true;
     }
     if (typeof entry.sum === "number" && Number.isFinite(entry.sum)) {
-      sumTotal += entry.sum;
-      hasSum = true;
+      lastSum = entry.sum;
     }
     if (typeof entry.min === "number" && Number.isFinite(entry.min)) {
       minValue = minValue === null ? entry.min : Math.min(minValue, entry.min);
@@ -121,8 +120,8 @@ export const aggregateToHour = (
   if (hasChange) {
     aggregated.change = changeTotal;
   }
-  if (hasSum) {
-    aggregated.sum = sumTotal;
+  if (lastSum !== null) {
+    aggregated.sum = lastSum;
   }
   if (minValue !== null) {
     aggregated.min = minValue;

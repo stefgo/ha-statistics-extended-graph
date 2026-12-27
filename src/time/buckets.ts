@@ -138,3 +138,43 @@ export const buildBucketSequence = (
 
   return buckets;
 };
+
+/**
+ * Moves the grid onto the buckets that were actually delivered.
+ *
+ * The grid is built in the time zone of the browser, the recorder cuts days and
+ * longer in the one of the server. Where the two differ no sample would hit the
+ * grid and every line would be dropped. A bucket takes the time of the sample
+ * within half a day of it; one without a sample moves along with its neighbour.
+ */
+export const alignToSamples = (
+  buckets: number[] | undefined,
+  samples: (number | undefined)[],
+  period: AggregationTarget | undefined
+): number[] | undefined => {
+  if (!buckets || period === "5minute" || period === "hour") {
+    return buckets;
+  }
+  const known = new Set(buckets);
+  const sorted = [...new Set(samples)].filter((at): at is number => at !== undefined);
+  if (sorted.every((at) => known.has(at))) {
+    return buckets;
+  }
+  sorted.sort((a, b) => a - b);
+
+  const reach = BUCKET_LENGTH_MS.day / 2;
+  let next = 0;
+  let shift: number | undefined;
+  const aligned = buckets.map((bucket) => {
+    while (next < sorted.length && sorted[next] <= bucket - reach) {
+      next += 1;
+    }
+    if (next < sorted.length && sorted[next] <= bucket + reach) {
+      shift = sorted[next] - bucket;
+      next += 1;
+      return bucket + shift;
+    }
+    return shift === undefined ? bucket : bucket + shift;
+  });
+  return aligned;
+};

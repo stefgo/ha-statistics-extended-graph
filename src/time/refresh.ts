@@ -4,8 +4,14 @@ import type { AggregationTarget } from "../config/types";
  * Returns the wall-clock time of the next refresh for an interval. The offsets
  * mirror Home Assistant core: recorder needs a moment after a bucket closes
  * before the aggregate is available.
+ *
+ * `running` says that the range has not ended yet. Its last day or month then
+ * still grows by every hour the recorder finishes.
  */
-export const getNextRefreshTime = (aggregation: AggregationTarget): number => {
+export const getNextRefreshTime = (
+  aggregation: AggregationTarget,
+  running = false
+): number => {
   if (aggregation === "disabled") {
     return Number.POSITIVE_INFINITY;
   }
@@ -16,7 +22,7 @@ export const getNextRefreshTime = (aggregation: AggregationTarget): number => {
   }
 
   const next = new Date(now);
-  switch (aggregation) {
+  switch (running && aggregation !== "5minute" ? "hour" : aggregation) {
     case "5minute": {
       // Next 5-minute mark plus a 2 minute buffer.
       next.setMinutes(Math.ceil((now.getMinutes() + 1) / 5) * 5, 0, 0);

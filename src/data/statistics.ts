@@ -25,6 +25,8 @@ export type Statistics = Record<string, StatisticValue[]>;
 export interface StatisticsMetaData {
   statistic_id: string;
   statistics_unit_of_measurement: string | null;
+  /** The unit the recorder answers in: the current one of the entity. */
+  display_unit_of_measurement?: string | null;
   source: string;
   name?: string | null;
   has_sum: boolean;

@@ -59,6 +59,7 @@ import {
   shiftStatisticValues,
   type NormalizedTimeOffset,
 } from "../series/time-offset";
+import { warnAboutMixedUnits } from "../series/units";
 import { FetchQueue, TimeoutError, withTimeout } from "./fetch-queue";
 import { log, OnceLogger } from "./logger";
 import type { LogLevel } from "./logger";
@@ -73,6 +74,7 @@ const LIVE_HOUR_MIN_DELAY_MS = 30_000;
  * too long to sit on a blank card because of one websocket hiccup.
  */
 const RETRY_DELAYS_MS = [5_000, 15_000, 60_000];
+const STREAM_RETRY_DELAY_MS = 60_000;
 
 type FetchKey = "main" | "compare" | "live" | "detail";
 
@@ -148,6 +150,8 @@ interface ShiftedSeriesData {
   statistics: Map<number, StatisticValue[]>;
   metadata: Map<number, StatisticsMetaData | undefined>;
   calculated: Map<string, StatisticValue[]>;
+  /** True when a request threw, as opposed to finding no data. */
+  failed: boolean;
 }
 
 interface ShiftedFetchGroup {
@@ -199,6 +203,9 @@ export class GraphDataController {
   private _shiftedStatistics = new Map<number, StatisticValue[]>();
   private _shiftedMetadata = new Map<number, StatisticsMetaData | undefined>();
   private _shiftedCalculated = new Map<string, StatisticValue[]>();
+  /** Range the shifted series belong to, and failed loads in a row. */
+  private _shiftedRange?: string;
+  private _shiftedFailures = 0;
 
   private _statisticIds: string[] = [];
   private _statTypes: string[] = [];
@@ -523,6 +530,15 @@ export class GraphDataController {
     return changed;
   }
 
+  /** Nothing can be added to a range that has ended; a rolling one moves on. */
+  private _rangeIsClosed(): boolean {
+    return (
+      !isRollingTimespan(this._timespan) &&
+      !!this._periodEnd &&
+      this._periodEnd.getTime() <= Date.now()
+    );
+  }
+
   private _recalculateComparePeriod(): boolean {
     const range = this._shouldUseCompare() ? this._energyCompareRange : undefined;
 
@@ -557,6 +573,7 @@ export class GraphDataController {
   }
 
   private _clearShifted(): void {
+    this._shiftedRange = undefined;
     this._shiftedStatistics = new Map();
     this._shiftedMetadata = new Map();
     this._shiftedCalculated = new Map();
@@ -710,6 +727,9 @@ export class GraphDataController {
       }
 
       this._rebuildCalculations(isCompare);
+      if (this._config) {
+        warnAboutMixedUnits(this._config.series, target.metadata, this._logger);
+      }
 
       if (!isCompare) {
         if (result.aggregation === "raw") {
@@ -1139,6 +1159,10 @@ export class GraphDataController {
       if (!this._isCurrentDetail(generation)) {
         return;
       }
+      if (shifted?.failed) {
+        log("warn", "Zoom detail skipped: a shifted series failed to load");
+        return;
+      }
 
       this._detailMiss = undefined;
       this._detail = {
@@ -1258,6 +1282,18 @@ export class GraphDataController {
       this._clearShifted();
       return;
     }
+    const range = `${start.getTime()}-${end?.getTime() ?? ""}`;
+    if (result.failed) {
+      const attempt = Math.min(this._shiftedFailures, RETRY_DELAYS_MS.length - 1);
+      this._shiftedFailures += 1;
+      this._queue.schedule("main", RETRY_DELAYS_MS[attempt]);
+      if (this._shiftedRange === range) {
+        return; // what is on screen is older, but of the same range
+      }
+    } else {
+      this._shiftedFailures = 0;
+    }
+    this._shiftedRange = range;
     this._shiftedStatistics = result.statistics;
     this._shiftedMetadata = result.metadata;
     this._shiftedCalculated = result.calculated;
@@ -1283,6 +1319,7 @@ export class GraphDataController {
     const statisticsByIndex = new Map<number, StatisticValue[]>();
     const metadataByIndex = new Map<number, StatisticsMetaData | undefined>();
     const calculatedByKey = new Map<string, StatisticValue[]>();
+    let failed = false;
 
     for (const group of groups) {
       const { ids, types } = this._shiftedGroupRequests(group);
@@ -1324,6 +1361,10 @@ export class GraphDataController {
       if (result.aggregation === "disabled") {
         continue;
       }
+      if (result.failed) {
+        failed = true;
+        continue;
+      }
 
       group.statisticSeries.forEach(({ index, statisticId }) => {
         const values = result.statistics[statisticId];
@@ -1361,6 +1402,7 @@ export class GraphDataController {
       statistics: statisticsByIndex,
       metadata: metadataByIndex,
       calculated: calculatedByKey,
+      failed,
     };
   }
 
@@ -1417,7 +1459,8 @@ export class GraphDataController {
       this._visible &&
       !!this._hass &&
       this._main.aggregation === "raw" &&
-      this._statisticIds.length > 0
+      this._statisticIds.length > 0 &&
+      !this._rangeIsClosed()
     );
   }
 
@@ -1448,7 +1491,8 @@ export class GraphDataController {
         error: error instanceof Error ? error.message : error,
       });
       this._rawStreamUnsub = undefined;
-      this._queue.schedule("main");
+      // The history itself loads fine, so this would repeat at once.
+      this._queue.schedule("main", STREAM_RETRY_DELAY_MS);
       return undefined;
     });
   }
@@ -1577,6 +1621,12 @@ export class GraphDataController {
         "fetchStatistics:liveHour"
       );
 
+      // Another load may have replaced the data, or the range, in the meantime.
+      // It schedules an estimate of its own.
+      if (!this._connected || this._main.statistics !== base) {
+        return;
+      }
+
       const patch = buildLiveHourPatch(base, fiveMinute, window, this._statisticIds);
       if (!patch) {
         return;
@@ -1599,12 +1649,8 @@ export class GraphDataController {
       return;
     }
 
-    const timespan = this._timespan;
-    if (timespan.mode === "fixed") {
-      const end = timespan.end ? new Date(timespan.end) : null;
-      if (!end || end <= new Date()) {
-        return; // Historical data does not change.
-      }
+    if (this._timespan.mode === "fixed" && this._rangeIsClosed()) {
+      return; // Historical data does not change.
     }
 
     const aggregation = this._main.aggregation ?? "hour";
@@ -1612,7 +1658,7 @@ export class GraphDataController {
       return;
     }
 
-    const delay = getNextRefreshTime(aggregation) - Date.now();
+    const delay = getNextRefreshTime(aggregation, !this._rangeIsClosed()) - Date.now();
     if (!Number.isFinite(delay)) {
       return;
     }
@@ -1633,8 +1679,7 @@ export class GraphDataController {
 
     const periodChanged = this._recalculatePeriod();
     const compareChanged = this._recalculateComparePeriod();
-    const rolling = isRollingTimespan(this._timespan);
-    let refreshMain = rolling ? periodChanged : true;
+    let refreshMain = true;
 
     // A live raw stream already delivers new samples; only the window moves.
     if (aggregation === "raw" && this._rawStreamUnsub) {
@@ -1642,6 +1687,8 @@ export class GraphDataController {
         this._applyRollingWindowShift();
       }
       refreshMain = false;
+    } else if (aggregation === "raw" && this._rangeIsClosed()) {
+      refreshMain = periodChanged;
     }
 
     if (refreshMain) {

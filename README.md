@@ -233,6 +233,13 @@ first, then placement and color, then value transformation, then styling.
 | `value_label_precision` | number | `0` | Decimals of the value labels. |
 | `source` | `statistic`, `calculation` | inferred | Data source. Rarely needed - it is detected automatically from `statistic_id` / `calculation`. |
 
+#### Mixed units
+
+Values are drawn in the unit of their statistic. Nothing is converted, neither
+in a stack nor in a calculation: a sensor in Wh and one in kWh differ by a factor
+of 1000. Bring them to one unit with `multiply`, e.g. `multiply: 0.001` for Wh.
+The browser console names stacks and calculations that mix units without it.
+
 #### Time offset
 
 `time_offset` loads a series from a shifted source range and draws it inside the
@@ -486,7 +493,8 @@ aggregation:
 - Valid intervals: `5minute`, `hour`, `day`, `week`, `month`, `year`, `raw`,
   `disabled`.
 - `raw` fetches unaggregated recorder history and keeps it updated through a
-  live history stream.
+  live history stream while the range is running. A line is drawn up to now, or
+  to the point where the entity became unavailable.
 - `disabled` skips the request entirely and shows a "choose a shorter period"
   message.
 - `compute_current_hour` estimates the ongoing hour from 5-minute statistics
@@ -498,6 +506,9 @@ aggregation:
 > **Heads up:** `compute_current_hour` issues an extra 5-minute query every few
 > minutes while the current hour is visible, and fine intervals over long ranges
 > are expensive. Use both sparingly.
+
+A range that has not ended yet is reloaded every hour at :20, when Home Assistant
+has finished the previous one, and more often with `5minute`.
 
 ## Examples
 
