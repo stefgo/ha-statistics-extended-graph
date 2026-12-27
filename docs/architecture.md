@@ -32,6 +32,7 @@ card.ts                  Lit element: rendering, placeholders, animation
 | `src/data/live-hour.ts` | Pure aggregation of 5-minute samples into an estimate for the ongoing hour. |
 | `src/energy/collection.ts` | Subscription to the energy date picker collection, including retry and fallback. |
 | `src/time/timespan.ts` | Resolves `timespan` into a concrete range for all three modes. |
+| `src/shared/time-range.ts` | Calendar periods and rolling windows. Identical in `ha-legend-table`; change both, `scripts/check-shared.mjs` compares them. |
 | `src/time/buckets.ts` | Bucket alignment and the bucket sequence of a range. |
 | `src/time/aggregation.ts` | Automatic interval selection and the ordered aggregation plan. |
 | `src/time/refresh.ts` | When the next refresh is due for a given interval. |
