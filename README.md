@@ -178,7 +178,7 @@ timespan:
 ```
 
 *Calendar periods* (`hour`, `day`, `week`, `month`, `year`) always cover complete
-units - `day` means 00:00 to 23:59. `count` includes several consecutive units
+units - `day` means 00:00 to 23:59, last month ends on its last day. `count` includes several consecutive units
 ending at the unit selected by `offset`. Weeks start on Monday, matching the
 recorder.
 
@@ -196,6 +196,9 @@ timespan:
   start: "2024-01-01T00:00:00"   # defaults to the start of today
   end: "2024-01-31T23:59:59"     # defaults to the end of the start day
 ```
+
+An `end` at midnight excludes the day that begins there: `2024-02-01T00:00:00`
+shows January as well.
 
 ### Series options
 
