@@ -8,6 +8,74 @@ An entry is put together by the release workflow: the text written by hand in
 are added to the release page and do not belong in an entry. The entries up to
 0.6.3 were written by hand as a whole.
 
+## [0.7.2](https://github.com/stefgo/ha-statistics-extended-graph/compare/v0.7.1...v0.7.2) (2026-12-27)
+
+### Last month ends on its last day
+
+`period: month` with an `offset` took its end from the length of the current month. In February,
+last month stopped at January 28; in April, June, September and November its 31st was missing. An
+`end` at midnight in `mode: fixed` no longer shows the day that begins there.
+
+The rules for time ranges are now the same code as in Legend Table Cards, so a legend and the graph
+inside it agree.
+
+### Long ranges are drawn to their end
+
+From three days on, the time axis stopped at the start of the last day, and beyond 35 days at the
+first of the last month, whatever had been loaded. Two months shown as days lacked 30 of 61 days, a
+week shown as hours its last day. The axis now follows the loaded interval.
+
+### Calculated series handle missing data
+
+When a sensor had no value for an hour, a calculation counted its last amount again in every hour
+of the gap. If it was the first term, those hours disappeared from the chart. A missing amount
+(`change`) now counts as 0, and `sum` and `state` keep their last reading.
+
+`mean`, `min` and `max` leave a gap instead of repeating an old value. A calculation of power values
+therefore has no points while one of its sensors is unavailable.
+
+### Running ranges stay up to date
+
+A month shown as days, or a year as months, kept the state from when it was opened. Every range that
+has not ended is now reloaded each hour, including `mode: fixed` without an `end`.
+
+### Lines from raw history reach the present
+
+They stopped at the last change of state, so a door closed since the morning had no line for the
+rest of the day. They now go on until now, or until the entity became unavailable. Step charts of
+aggregated values are drawn to the end of their last interval.
+
+### More fixes
+
+- Lines by day, week or month no longer disappear when browser and server are in different time zones.
+- A series with `time_offset` stays on screen when its request fails, and is retried within seconds.
+- A late answer for the current hour no longer replaces the data of a range selected since. With
+  `stat_type: sum` that hour was about twelve times too high.
+- Raw history of a past day no longer loads everything up to today, and a failing live stream is
+  retried once a minute instead of twice a second.
+- The browser console names stacks and calculations that mix units such as Wh and kWh. Values are
+  still not converted; use `multiply`.
+
+### `collection_key` with or without `energy_`
+
+A `collection_key` that lacks the prefix `energy_` is now found as well, by the same rule as in
+Legend Table Cards.
+
+### Dependency updates
+
+- `custom-card-helpers` 2.0.0 → 2.2.1
+- `home-assistant-js-websocket` 9.8.1 → 9.11.0
+
+### Bug Fixes
+
+* **deps:** update dependency home-assistant-js-websocket to v9.11.0 ([#37](https://github.com/stefgo/ha-statistics-extended-graph/issues/37)) ([2d090b6](https://github.com/stefgo/ha-statistics-extended-graph/commit/2d090b6f7dea13b415fe4ed8a4d13abaa1a3d258))
+* **deps:** update runtime dependencies ([#30](https://github.com/stefgo/ha-statistics-extended-graph/issues/30)) ([8df11e2](https://github.com/stefgo/ha-statistics-extended-graph/commit/8df11e234248ff33c0aeb11e08dc044828a74121))
+* Do not count old amounts again in calculations ([4b2e131](https://github.com/stefgo/ha-statistics-extended-graph/commit/4b2e131db41c659ae19d634e6990cf228f78848f))
+* Draw long ranges up to their end ([309a29a](https://github.com/stefgo/ha-statistics-extended-graph/commit/309a29ad257b36803a9668bf0307cd27750df7b2))
+* End last month on its last day ([031cce9](https://github.com/stefgo/ha-statistics-extended-graph/commit/031cce95ba0a8174ef31307b1d9a59b22b314806))
+* Keep running ranges current and lines complete ([6930083](https://github.com/stefgo/ha-statistics-extended-graph/commit/69300833cff413ab5a3a124c0cc9485d7edff672))
+* Share the date picker key with ha-legend-table ([1b63b81](https://github.com/stefgo/ha-statistics-extended-graph/commit/1b63b811d7da4ded3ec5f7b6a20ddb027b28f6b8))
+
 ## [0.7.1](https://github.com/stefgo/ha-statistics-extended-graph/compare/v0.7.0...v0.7.1) (2026-11-07)
 
 ### Removed
