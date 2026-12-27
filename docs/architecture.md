@@ -33,6 +33,7 @@ card.ts                  Lit element: rendering, placeholders, animation
 | `src/energy/collection.ts` | Subscription to the energy date picker collection, including retry and fallback. |
 | `src/time/timespan.ts` | Resolves `timespan` into a concrete range for all three modes. |
 | `src/shared/time-range.ts` | Calendar periods and rolling windows. Identical in `ha-legend-table`; change both, `scripts/check-shared.mjs` compares them. |
+| `src/shared/energy-collection-key.ts` | Key of the date picker to follow. Identical in `ha-legend-table`, like the file above. |
 | `src/time/buckets.ts` | Bucket alignment and the bucket sequence of a range. |
 | `src/time/aggregation.ts` | Automatic interval selection and the ordered aggregation plan. |
 | `src/time/refresh.ts` | When the next refresh is due for a given interval. |

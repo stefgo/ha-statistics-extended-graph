@@ -1,5 +1,6 @@
 import type { HomeAssistant } from "custom-card-helpers";
 import { log } from "../core/logger";
+import { energyCollectionKey } from "../shared/energy-collection-key";
 
 export interface EnergyDateRange {
   start: Date;
@@ -20,42 +21,6 @@ const MAX_ATTEMPTS = 50;
  * because a picker card can still be added to the view later.
  */
 const IDLE_INTERVAL_MS = 15_000;
-
-/**
- * Compares `major.minor` numerically. A plain string comparison gets this
- * wrong the moment a minor reaches two digits ("2026.10" sorts before
- * "2026.4"), and an unknown version is treated as current.
- */
-const isVersionAtLeast = (
-  version: string | undefined,
-  major: number,
-  minor: number
-): boolean => {
-  const parts = String(version ?? "")
-    .split(".")
-    .map((part) => Number.parseInt(part, 10));
-
-  if (!Number.isFinite(parts[0])) {
-    return true;
-  }
-  if (parts[0] !== major) {
-    return parts[0] > major;
-  }
-  return Number.isFinite(parts[1]) ? parts[1] >= minor : false;
-};
-
-const getCollectionKey = (
-  hass: HomeAssistant,
-  collectionKey: string | undefined
-): string => {
-  if (collectionKey) {
-    return `_${collectionKey}`;
-  }
-  // Home Assistant 2026.4 scopes the default collection per dashboard panel.
-  return isVersionAtLeast(hass.config?.version, 2026, 4)
-    ? `_energy_${hass.panelUrl}`
-    : "_energy";
-};
 
 const findCollection = (
   hass: HomeAssistant,
@@ -87,7 +52,7 @@ export class EnergyCollectionBinding {
 
   public connect(hass: HomeAssistant, collectionKey?: string): void {
     this.disconnect();
-    this._attach(hass, getCollectionKey(hass, collectionKey), 0);
+    this._attach(hass, energyCollectionKey(hass as never, collectionKey), 0);
   }
 
   public disconnect(): void {

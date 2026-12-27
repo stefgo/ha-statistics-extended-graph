@@ -34,6 +34,11 @@ of the gap. If it was the first term, those hours disappeared from the chart. A 
 `mean`, `min` and `max` leave a gap instead of repeating an old value. A calculation of power values
 therefore has no points while one of its sensors is unavailable.
 
+### `collection_key` with or without `energy_`
+
+A `collection_key` that lacks the prefix `energy_` is now found as well, by the same rule as in
+Legend Table Cards.
+
 ### Dependency updates
 
 - `custom-card-helpers` 2.0.0 → 2.2.1
