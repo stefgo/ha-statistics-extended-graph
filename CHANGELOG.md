@@ -8,6 +8,40 @@ An entry is put together by the release workflow: the text written by hand in
 are added to the release page and do not belong in an entry. The entries up to
 0.6.3 were written by hand as a whole.
 
+## [0.7.3](https://github.com/stefgo/ha-statistics-extended-graph/compare/v0.7.2...v0.7.3) (2026-12-28)
+
+### Constant lines no longer remove a day
+
+With `last_7_days` or `last_30_days` by day, a line made of constants took one day out of every other
+line from about noon on. With browser and server in different time zones the other lines vanished
+altogether. A series with a `time_offset` in hours could do the same around a clock change.
+
+### A newly selected range appears at once
+
+When a request or the live stream failed around the moment another range was selected, the retry
+took the place of the new range, which then showed up after more than a minute.
+
+### Dates without a time are whole days
+
+In `mode: fixed`, `start: "2026-11-01"` with `end: "2026-11-30"` now covers all of November in your
+time zone. Such a date was read as midnight UTC, so in Central Europe the range began at 1 or 2
+o'clock and ended at that hour of its last day.
+
+**Check your configuration** if you wrote the day *after* the range as `end` without a time: that day
+is now included. `"2026-12-01T00:00:00"` still excludes it. Put dates in quotes, the YAML editor of
+Home Assistant otherwise converts them to UTC.
+
+### Clock changes
+
+In the hour that comes twice in autumn, `hour` and the windows up to now showed the first of the two.
+Where the clock changes at midnight, as in Chile or Egypt, the day of the change ran until 0:59 of
+the next one.
+
+### Bug Fixes
+
+* Keep every day and show a new range at once ([f76ef7f](https://github.com/stefgo/ha-statistics-extended-graph/commit/f76ef7ff0f6aa11f60405b4e1c091bd75b739a4c))
+* Read dates without a time as whole local days ([179bfcf](https://github.com/stefgo/ha-statistics-extended-graph/commit/179bfcf68030ea19f1a6c9736fc9639091d5ae0b))
+
 ## [0.7.2](https://github.com/stefgo/ha-statistics-extended-graph/compare/v0.7.1...v0.7.2) (2026-12-27)
 
 ### Last month ends on its last day
