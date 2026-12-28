@@ -25,3 +25,8 @@ it("keeps a day without a sample as a gap in the same rhythm", () => {
 it("does not touch hours", () => {
   expect(alignToSamples([0, HOUR], [1, HOUR + 1], "hour")).toEqual([0, HOUR]);
 });
+
+it("never moves a day that was delivered as it is", () => {
+  const near = 2 * DAY - 7 * HOUR;
+  expect(alignToSamples(grid, [0, DAY, near, 2 * DAY, 3 * DAY], "day")).toEqual(grid);
+});

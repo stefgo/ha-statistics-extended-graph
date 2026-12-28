@@ -331,14 +331,22 @@ export const assembleChart = ({
   }
 
   const displayEnd = view.end?.getTime() ?? view.main.range?.end ?? null;
+  // The points of a constant are made up from the range, not delivered.
+  const isConstant = (serie: SeriesOption): boolean => {
+    const id = toBaseId(serie.id ?? "").replace(/__fill_(base|area)$/u, "");
+    const calculation = configById.get(id)?.calculation;
+    return !!calculation && calculation.terms.every((term) => !term.statistic_id?.trim());
+  };
   const buckets = alignToSamples(
     buildBucketSequence(view.start.getTime(), displayEnd, view.main.aggregation),
-    series.flatMap((serie) => serie.data?.map((point) => toTuple(point)?.[0]) ?? []),
+    series
+      .filter((serie) => !isConstant(serie))
+      .flatMap((serie) => serie.data?.map((point) => toTuple(point)?.[0]) ?? []),
     view.main.aggregation
   );
 
   if (buckets?.length) {
-    normalizeLineSeries(series, buckets);
+    normalizeLineSeries(series, buckets, isConstant);
   }
 
   // The selection is derived from the data of this assembly, so a refresh keeps

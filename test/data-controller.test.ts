@@ -206,3 +206,85 @@ describe("a failed request of a shifted series", () => {
     expect(statistics().length - before).toBeLessThanOrEqual(22);
   });
 });
+
+describe("a range selected while something fails", () => {
+  const config = (day: string, aggregation: string, extra: Message[] = []) => ({
+    timespan: { mode: "fixed", start: `2026-12-${day}T00:00:00`, end: "2026-12-20T00:00:00" },
+    aggregation: { manual: aggregation },
+    series: [{ statistic_id: "sensor.a" }, ...extra],
+  });
+  const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+  /** Selects December 2 and returns how long it takes to arrive. */
+  const change = async (
+    controller: GraphDataController,
+    next: ReturnType<typeof config>
+  ): Promise<number> => {
+    const since = Date.now();
+    const wanted = new Date("2026-12-02T00:00:00").getTime();
+    controller.setConfig(next as never);
+    while (controller.snapshot.main.range?.start !== wanted && Date.now() - since < 120_000) {
+      await vi.advanceTimersByTimeAsync(50);
+    }
+    return Date.now() - since;
+  };
+
+  it("is not put off by the retry of a shifted series", async () => {
+    const offset = [{ statistic_id: "sensor.a", time_offset: { value: -1, unit: "year" } }];
+    const { controller, hass, calls } = setup(config("01", "day", offset), async (message) => {
+      await wait(2_000);
+      if (message.start_time.startsWith("2025")) {
+        throw new Error("busy");
+      }
+      return { "sensor.a": [bucket(message.start_time, 1)] };
+    });
+    controller.setHass(hass as never);
+    controller.connect();
+    await vi.advanceTimersByTimeAsync(100_000);
+    const before = calls.length;
+    while (calls.length === before) {
+      await vi.advanceTimersByTimeAsync(10);
+    }
+    const took = await change(controller, config("02", "day", offset));
+    controller.disconnect();
+    expect(took).toBeLessThan(10_000);
+  });
+
+  it("is not put off by the retry of the main request", async () => {
+    const { controller, hass, calls } = setup(config("01", "day"), async (message) => {
+      await wait(2_000);
+      if (message.start_time.startsWith("2026-11-30")) {
+        throw new Error("busy");
+      }
+      return { "sensor.a": [bucket(message.start_time, 1)] };
+    });
+    controller.setHass(hass as never);
+    controller.connect();
+    while (calls.length < 2) {
+      await vi.advanceTimersByTimeAsync(10);
+    }
+    const took = await change(controller, config("02", "day"));
+    controller.disconnect();
+    expect(took).toBeLessThan(6_000);
+  });
+
+  it("is not put off by a live stream that fails late", async () => {
+    const { controller, hass, calls } = setup(
+      config("01", "raw"),
+      () => ({ "sensor.a": [{ s: "1", lu: Date.now() / 1000 - 3600 }] }),
+      async () => {
+        await wait(300);
+        throw new Error("no stream");
+      }
+    );
+    controller.setHass(hass as never);
+    controller.connect();
+    while (!calls.some(({ message }) => message.type.startsWith("history/"))) {
+      await vi.advanceTimersByTimeAsync(10);
+    }
+    await vi.advanceTimersByTimeAsync(100);
+    const took = await change(controller, config("02", "raw"));
+    controller.disconnect();
+    expect(took).toBeLessThan(2_000);
+  });
+});

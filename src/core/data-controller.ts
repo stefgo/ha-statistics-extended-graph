@@ -526,6 +526,7 @@ export class GraphDataController {
       this._main.lastRawEnd = undefined;
       // A new range is a fresh start, not a continuation of a failing one.
       this._failures.main = 0;
+      this._shiftedFailures = 0;
     }
     return changed;
   }
@@ -771,7 +772,7 @@ export class GraphDataController {
   private _scheduleRetry(target: "main" | "compare"): void {
     const attempt = Math.min(this._failures[target], RETRY_DELAYS_MS.length - 1);
     this._failures[target] = this._failures[target] + 1;
-    this._queue.schedule(target, RETRY_DELAYS_MS[attempt]);
+    this._queue.retry(target, RETRY_DELAYS_MS[attempt]);
   }
 
   private _applyDisabled(isCompare: boolean, range: RangeState): void {
@@ -1286,7 +1287,7 @@ export class GraphDataController {
     if (result.failed) {
       const attempt = Math.min(this._shiftedFailures, RETRY_DELAYS_MS.length - 1);
       this._shiftedFailures += 1;
-      this._queue.schedule("main", RETRY_DELAYS_MS[attempt]);
+      this._queue.retry("main", RETRY_DELAYS_MS[attempt]);
       if (this._shiftedRange === range) {
         return; // what is on screen is older, but of the same range
       }
@@ -1476,7 +1477,7 @@ export class GraphDataController {
         ? Math.max(this._main.lastRawEnd - RAW_DELTA_OVERLAP_MS, fallbackStart)
         : fallbackStart;
 
-    this._rawStreamUnsub = subscribeRawHistoryStream(
+    const handle: Promise<UnsubscribeFunc | void> = subscribeRawHistoryStream(
       this._hass,
       new Date(startMs),
       this._statisticIds,
@@ -1490,11 +1491,15 @@ export class GraphDataController {
       log("error", "Failed to subscribe to the raw history stream", {
         error: error instanceof Error ? error.message : error,
       });
-      this._rawStreamUnsub = undefined;
-      // The history itself loads fine, so this would repeat at once.
-      this._queue.schedule("main", STREAM_RETRY_DELAY_MS);
+      // Torn down or replaced meanwhile: nobody waits for this one any more.
+      if (this._rawStreamUnsub === handle) {
+        this._rawStreamUnsub = undefined;
+        // The history itself loads fine, so this would repeat at once.
+        this._queue.retry("main", STREAM_RETRY_DELAY_MS);
+      }
       return undefined;
     });
+    this._rawStreamUnsub = handle;
   }
 
   private async _teardownRawStream(): Promise<void> {

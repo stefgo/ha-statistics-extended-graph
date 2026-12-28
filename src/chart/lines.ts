@@ -29,11 +29,13 @@ const asTuples = (data: ChartDataPoint[] | undefined): Tuple[] | undefined => {
  * Projects every line series onto the bucket grid of the visible range.
  *
  * Buckets without a sample become explicit `null` values, so ECharts draws a
- * gap instead of connecting across missing data.
+ * gap instead of connecting across missing data. A constant has the same value
+ * at every bucket, wherever the recorder cuts them.
  */
 export const normalizeLineSeries = (
   series: SeriesOption[],
-  buckets: number[]
+  buckets: number[],
+  isConstant: (serie: SeriesOption) => boolean = () => false
 ): void => {
   if (!buckets.length) {
     return;
@@ -41,6 +43,12 @@ export const normalizeLineSeries = (
 
   series.forEach((serie) => {
     if (serie.type !== "line" || !Array.isArray(serie.data)) {
+      return;
+    }
+
+    if (isConstant(serie)) {
+      const value = serie.data.map(toTuple).find((tuple) => tuple)?.[1] ?? null;
+      serie.data = buckets.map((bucket) => [bucket, value]);
       return;
     }
 

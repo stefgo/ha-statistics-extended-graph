@@ -146,6 +146,7 @@ export const buildBucketSequence = (
  * longer in the one of the server. Where the two differ no sample would hit the
  * grid and every line would be dropped. A bucket takes the time of the sample
  * within half a day of it; one without a sample moves along with its neighbour.
+ * A bucket that was delivered as it is never moves: another series may be off.
  */
 export const alignToSamples = (
   buckets: number[] | undefined,
@@ -165,7 +166,12 @@ export const alignToSamples = (
   const reach = BUCKET_LENGTH_MS.day / 2;
   let next = 0;
   let shift: number | undefined;
+  const delivered = new Set(sorted);
   const aligned = buckets.map((bucket) => {
+    if (delivered.has(bucket)) {
+      shift = 0;
+      return bucket;
+    }
     while (next < sorted.length && sorted[next] <= bucket - reach) {
       next += 1;
     }

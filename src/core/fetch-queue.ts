@@ -84,6 +84,18 @@ export class FetchQueue<K extends string> {
     }, delayMs);
   }
 
+  /**
+   * Repeats a failed load, unless one is waiting already. That one was asked for
+   * by something newer, such as another range, and must not be put off.
+   */
+  public retry(key: K, delayMs: number): void {
+    const entry = this._entry(key);
+    if (entry.queued || entry.timeout !== undefined) {
+      return;
+    }
+    this.schedule(key, delayMs);
+  }
+
   public isRunning(key: K): boolean {
     return this._entry(key).inFlight;
   }
