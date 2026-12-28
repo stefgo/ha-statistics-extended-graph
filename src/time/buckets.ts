@@ -12,6 +12,7 @@ import {
 } from "date-fns";
 import type { AggregationTarget } from "../config/types";
 import type { StatisticsPeriod } from "../data/statistics";
+import { floorToMinutes } from "../shared/time-range";
 
 /** Home Assistant's recorder buckets weeks starting on Monday. */
 export const WEEK_OPTIONS = { weekStartsOn: 1 as const };
@@ -77,12 +78,9 @@ export const alignBucketStart = (
   const date = new Date(start);
   switch (period) {
     case "5minute":
-      date.setSeconds(0, 0);
-      date.setMinutes(Math.floor(date.getMinutes() / 5) * 5);
-      return date;
+      return floorToMinutes(date, 5);
     case "hour":
-      date.setMinutes(0, 0, 0);
-      return date;
+      return floorToMinutes(date, 60);
     case "day":
       return startOfDay(date);
     case "week":
@@ -92,8 +90,7 @@ export const alignBucketStart = (
     case "year":
       return startOfYear(date);
     default:
-      date.setMinutes(0, 0, 0);
-      return date;
+      return floorToMinutes(date, 60);
   }
 };
 

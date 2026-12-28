@@ -193,12 +193,17 @@ does not reload on every render.
 ```yaml
 timespan:
   mode: fixed
-  start: "2024-01-01T00:00:00"   # defaults to the start of today
-  end: "2024-01-31T23:59:59"     # defaults to the end of the start day
+  start: "2024-01-01"   # defaults to the start of today
+  end: "2024-01-31"     # including January 31; defaults to the end of the start day
 ```
 
-An `end` at midnight excludes the day that begins there: `2024-02-01T00:00:00`
-shows January as well.
+A date without a time is a whole day in the time zone of the browser. With a
+time, an `end` at midnight excludes the day that begins there:
+`"2024-02-01T00:00:00"` shows January as well.
+
+Keep the quotes. The YAML editor of Home Assistant turns a date without them
+into a UTC timestamp, so the range would begin at 1 or 2 o'clock in Central
+Europe.
 
 ### Series options
 
@@ -519,8 +524,8 @@ type: custom:statistics-extended-graph
 title: Heat pump snapshot
 timespan:
   mode: fixed
-  start: 2024-01-01T00:00:00
-  end: 2024-01-08T00:00:00
+  start: "2024-01-01T00:00:00"
+  end: "2024-01-08T00:00:00"
 y_axes:
   - id: left
     unit: kWh

@@ -3,7 +3,9 @@ import type { RelativePeriod, TimespanConfig } from "../config/types";
 import {
   calendarRange,
   closeEnd,
+  floorToMinutes,
   isCalendarPeriod,
+  parseMoment,
   rollingRange,
 } from "../shared/time-range";
 import type { ClosedRange } from "../shared/time-range";
@@ -29,8 +31,7 @@ const roundedNow = (period: RelativePeriod): Date => {
   switch (period) {
     case "last_60_minutes":
     case "last_24_hours":
-      now.setSeconds(0, 0);
-      return now;
+      return floorToMinutes(now, 1);
     case "last_7_days":
     case "last_30_days":
       if (now.getMinutes() >= 20) {
@@ -47,11 +48,11 @@ const roundedNow = (period: RelativePeriod): Date => {
 };
 
 const resolveFixedPeriod = (start?: string, end?: string): TimeRange => {
-  const startDate = start ? new Date(start) : startOfDay(new Date());
+  const startDate = start ? parseMoment(start, "start") : startOfDay(new Date());
   if (Number.isNaN(startDate.getTime())) {
     throw new Error("Invalid start date in fixed timespan configuration");
   }
-  const endDate = end ? new Date(end) : endOfDay(startDate);
+  const endDate = end ? parseMoment(end, "end") : endOfDay(startDate);
   if (Number.isNaN(endDate.getTime())) {
     throw new Error("Invalid end date in fixed timespan configuration");
   }
